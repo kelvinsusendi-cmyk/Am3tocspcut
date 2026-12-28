@@ -9,6 +9,26 @@ export interface CapCutDraftEntry {
   folderName: string;
   draftName: string;
   modifiedAt: number;
+  fullPath?: string;
+}
+
+export interface ShizukuPackageDiagnostic {
+  package: string;
+  exists: boolean;
+  readable: boolean;
+  filesExists: boolean;
+  filesReadable: boolean;
+  filesEntries: string[];
+  knownHits: string[];
+}
+
+export interface ShizukuDiagnosticReport {
+  androidDataExists: boolean;
+  androidDataReadable: boolean;
+  uid: number;
+  packages: ShizukuPackageDiagnostic[];
+  draftCount: number;
+  drafts: CapCutDraftEntry[];
 }
 
 interface ShizukuMediaPayload {
@@ -20,8 +40,10 @@ interface ShizukuCapCutPlugin {
   checkStatus: () => Promise<{ available: boolean; running: boolean; granted: boolean }>;
   requestPermission: () => Promise<{ granted: boolean }>;
   listDrafts: () => Promise<{ drafts: CapCutDraftEntry[] }>;
+  diagnose?: () => Promise<ShizukuDiagnosticReport>;
   injectDraft: (options: {
     folderName: string;
+    fullPath?: string;
     draftContentJson: string;
     draftMetaJson: string;
     mediaFiles: ShizukuMediaPayload[];
@@ -89,6 +111,12 @@ export async function listNativeCapCutDrafts(): Promise<CapCutDraftEntry[]> {
   return Array.isArray(res.drafts) ? res.drafts : [];
 }
 
+export async function diagnoseShizukuCapCut(): Promise<ShizukuDiagnosticReport | null> {
+  const plugin = getNativePlugin();
+  if (!plugin || typeof plugin.diagnose !== 'function') return null;
+  return plugin.diagnose();
+}
+
 async function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -104,6 +132,7 @@ async function fileToBase64(file: File): Promise<string> {
 
 export async function injectDraftViaShizuku(params: {
   folderName: string;
+  fullPath?: string;
   draftContentJson: string;
   draftMetaJson: string;
   mediaFiles: { fileName: string; file: File }[];
@@ -124,6 +153,7 @@ export async function injectDraftViaShizuku(params: {
 
   return plugin.injectDraft({
     folderName: params.folderName,
+    fullPath: params.fullPath,
     draftContentJson: params.draftContentJson,
     draftMetaJson: params.draftMetaJson,
     mediaFiles: encodedMedia,

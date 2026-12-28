@@ -10,6 +10,7 @@ import {
   FileJson,
   FolderInput,
   Loader2,
+  RefreshCw,
   Share2,
   Terminal,
   X,
@@ -29,12 +30,14 @@ import {
 } from '../lib/capcutDirectInstaller';
 import {
   checkShizukuStatus,
+  diagnoseShizukuCapCut,
   injectDraftViaShizuku,
   isNativeShizukuApk,
   listNativeCapCutDrafts,
   openCapCutNative,
   requestShizukuPermission,
   type CapCutDraftEntry,
+  type ShizukuDiagnosticReport,
   type ShizukuStatus,
 } from '../lib/nativeShizukuBridge';
 
@@ -76,12 +79,58 @@ export function ExportModal({
   const [nativeDrafts, setNativeDrafts] = useState<CapCutDraftEntry[]>([]);
   const [selectedNativeFolder, setSelectedNativeFolder] = useState('');
   const [injectingShizuku, setInjectingShizuku] = useState(false);
+  const [loadingNativeDrafts, setLoadingNativeDrafts] = useState(false);
+  const [shizukuDiag, setShizukuDiag] = useState<ShizukuDiagnosticReport | null>(null);
 
   const canDirectInstall = supportsDirectFolderInstall();
   const isNativeApk = isNativeShizukuApk();
   const safeFolder =
     (draftName || project.title).replace(/[^a-zA-Z0-9_-]+/g, '_') || 'capcut_draft';
   const zipFileName = `${safeFolder}_capcut_draft.zip`;
+
+  async function refreshNativeDrafts(showError = true) {
+    setLoadingNativeDrafts(true);
+    try {
+      const list = await listNativeCapCutDrafts();
+      setNativeDrafts(list);
+      if (list.length > 0) {
+        setSelectedNativeFolder(list[0].fullPath || list[0].folderName);
+      } else {
+        setSelectedNativeFolder('');
+      }
+    } catch (err) {
+      if (showError) {
+        setInstallError(
+          err instanceof Error ? err.message : 'Gagal membaca folder proyek CapCut lewat Shizuku.'
+        );
+      }
+    } finally {
+      setLoadingNativeDrafts(false);
+    }
+  }
+
+  async function handleRunShizukuDiagnose() {
+    setLoadingNativeDrafts(true);
+    setInstallError(null);
+    try {
+      const report = await diagnoseShizukuCapCut();
+      if (!report) {
+        setInstallError('Fitur cek folder hanya tersedia di APK Shizuku versi terbaru.');
+        return;
+      }
+      setShizukuDiag(report);
+      if (report.drafts.length > 0) {
+        setNativeDrafts(report.drafts);
+        setSelectedNativeFolder(report.drafts[0].fullPath || report.drafts[0].folderName);
+      }
+    } catch (err) {
+      setInstallError(
+        err instanceof Error ? err.message : 'Gagal memeriksa folder Android/data CapCut.'
+      );
+    } finally {
+      setLoadingNativeDrafts(false);
+    }
+  }
 
   // Check native Shizuku status and list real CapCut draft folders when inside compiled APK
   useEffect(() => {
@@ -92,13 +141,19 @@ export function ExportModal({
       if (!active) return;
       setShizukuStatus(st);
       if (st.running && st.granted) {
+        setLoadingNativeDrafts(true);
         try {
           const list = await listNativeCapCutDrafts();
           if (!active) return;
           setNativeDrafts(list);
-          if (list.length > 0) setSelectedNativeFolder(list[0].folderName);
-        } catch {
-          // Ignore listing failure until user retries
+          if (list.length > 0) setSelectedNativeFolder(list[0].fullPath || list[0].folderName);
+        } catch (err) {
+          if (!active) return;
+          setInstallError(
+            err instanceof Error ? err.message : 'Gagal membaca folder proyek CapCut lewat Shizuku.'
+          );
+        } finally {
+          if (active) setLoadingNativeDrafts(false);
         }
       }
     })();
@@ -141,8 +196,12 @@ export function ExportModal({
       if (granted && st.running) {
         const list = await listNativeCapCutDrafts();
         setNativeDrafts(list);
-        if (list.length > 0) setSelectedNativeFolder(list[0].folderName);
-        setDoneMessage('Shizuku terhubung — pilih proyek CapCut lalu tekan Suntik Langsung.');
+        if (list.length > 0) setSelectedNativeFolder(list[0].fullPath || list[0].folderName);
+        setDoneMessage(
+          list.length > 0
+            ? 'Shizuku terhubung — pilih proyek CapCut lalu tekan Suntik Langsung.'
+            : 'Shizuku terhubung, namun folder draft belum ditemukan. Tekan Cek Folder CapCut di bawah.'
+        );
       } else {
         setInstallError('Izin Shizuku belum diberikan. Pastikan Shizuku berjalan lalu izinkan AM ke CapCut.');
       }
@@ -176,8 +235,12 @@ export function ExportModal({
         }
       }
 
+      const matched = nativeDrafts.find(
+        (d) => (d.fullPath || d.folderName) === selectedNativeFolder
+      );
       const res = await injectDraftViaShizuku({
-        folderName: selectedNativeFolder,
+        folderName: matched?.folderName || selectedNativeFolder,
+        fullPath: matched?.fullPath,
         draftContentJson: JSON.stringify(conversion.draftContent, null, 2),
         draftMetaJson: JSON.stringify(conversion.draftMetaInfo, null, 2),
         mediaFiles,
@@ -450,9 +513,20 @@ export function ExportModal({
               ) : (
                 <>
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="native-capcut-draft" className="text-[11px] text-slate-400">
-                      Pilih proyek target CapCut:
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="native-capcut-draft" className="text-[11px] text-slate-400">
+                        Pilih proyek target CapCut:
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => refreshNativeDrafts(true)}
+                        disabled={loadingNativeDrafts}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#93B4FF] hover:text-white disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingNativeDrafts ? 'animate-spin' : ''}`} />
+                        Muat ulang
+                      </button>
+                    </div>
                     <select
                       id="native-capcut-draft"
                       value={selectedNativeFolder}
@@ -460,16 +534,60 @@ export function ExportModal({
                       className="w-full min-h-[42px] rounded-xl bg-[#0D101B] border border-[#2C3554] px-3 py-2 text-xs text-white focus:border-[#4F7CF7] focus:outline-none"
                     >
                       {nativeDrafts.length === 0 ? (
-                        <option value="">Belum ada proyek CapCut terdeteksi</option>
+                        <option value="">
+                          {loadingNativeDrafts
+                            ? 'Memindai folder CapCut...'
+                            : 'Belum ada proyek CapCut terdeteksi'}
+                        </option>
                       ) : (
                         nativeDrafts.map((d) => (
-                          <option key={d.folderName} value={d.folderName}>
+                          <option
+                            key={d.fullPath || d.folderName}
+                            value={d.fullPath || d.folderName}
+                          >
                             {d.draftName} ({d.folderName})
                           </option>
                         ))
                       )}
                     </select>
                   </div>
+
+                  {nativeDrafts.length === 0 && (
+                    <div className="flex flex-col gap-2 rounded-lg bg-[#0D101B] border border-[#232A42] p-2.5">
+                      <button
+                        type="button"
+                        onClick={handleRunShizukuDiagnose}
+                        disabled={loadingNativeDrafts}
+                        className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1D2338] hover:bg-[#272F4A] text-[11px] font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingNativeDrafts && <Loader2 className="w-3 h-3 animate-spin" />}
+                        Cek Folder CapCut (Diagnosa Shizuku)
+                      </button>
+                      {shizukuDiag && (
+                        <div className="text-[10px] font-mono text-slate-300 space-y-1 leading-relaxed break-all">
+                          <div>
+                            UID: {shizukuDiag.uid} | Android/data:{' '}
+                            {shizukuDiag.androidDataReadable ? 'bisa dibaca' : 'terkunci'} | Draft:{' '}
+                            {shizukuDiag.draftCount}
+                          </div>
+                          {shizukuDiag.packages.map((pkg) => (
+                            <div key={pkg.package} className="pt-1 border-t border-[#1E253B]">
+                              <div className="text-white">{pkg.package}</div>
+                              <div>
+                                Folder: {pkg.exists ? 'ada' : 'tidak ada'} | files:{' '}
+                                {pkg.filesReadable ? 'terbaca' : 'tidak terbaca'}
+                              </div>
+                              {pkg.filesEntries.length > 0 && (
+                                <div className="text-slate-400">
+                                  Isi: {pkg.filesEntries.slice(0, 8).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
@@ -496,7 +614,7 @@ export function ExportModal({
           )}
 
           {/* Direct Auto-Install only shown on supported desktop browsers */}
-          {canDirectInstall && (
+          {canDirectInstall && !isNativeApk && (
             <div className="rounded-xl bg-[#111524] border border-[#2B3556] p-3.5 flex flex-col gap-2.5">
               <h3 className="text-xs font-semibold text-white">
                 Otomatis Pasang ke Folder CapCut (PC)

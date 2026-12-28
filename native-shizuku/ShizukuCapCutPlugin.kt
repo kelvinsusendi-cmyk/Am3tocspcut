@@ -13,6 +13,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import org.json.JSONArray
+import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -71,9 +72,9 @@ class ShizukuCapCutPlugin : Plugin() {
             ComponentName(context.packageName, ShizukuFileService::class.java.name)
         )
             .daemon(false)
-            .processNameSuffix("capcut_injector")
+            .processNameSuffix("capcut_injector_v2")
             .debuggable(false)
-            .version(1)
+            .version(2)
 
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -90,7 +91,7 @@ class ShizukuCapCutPlugin : Plugin() {
         activity.runOnUiThread {
             Shizuku.bindUserService(args, connection)
         }
-        latch.await(6, TimeUnit.SECONDS)
+        latch.await(10, TimeUnit.SECONDS)
         return connectedService
     }
 
@@ -129,7 +130,7 @@ class ShizukuCapCutPlugin : Plugin() {
             try {
                 val svc = bindFileService()
                 if (svc == null) {
-                    call.reject("Gagal terhubung ke layanan file Shizuku.")
+                    call.reject("Gagal terhubung ke layanan file Shizuku (timeout 10 detik). Coba restart Shizuku.")
                     return@Thread
                 }
                 val raw = svc.listCapCutDrafts()
@@ -146,8 +147,32 @@ class ShizukuCapCutPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun diagnose(call: PluginCall) {
+        if (!hasShizukuPermission()) {
+            call.reject("Izin Shizuku belum aktif.")
+            return
+        }
+        Thread {
+            try {
+                val svc = bindFileService()
+                if (svc == null) {
+                    call.reject("Gagal terhubung ke layanan file Shizuku (timeout 10 detik). Coba restart Shizuku.")
+                    return@Thread
+                }
+                val raw = svc.diagnosePaths()
+                val obj = JSONObject(raw)
+                call.resolve(JSObject.fromJSONObject(obj))
+            } catch (e: Exception) {
+                call.reject("Gagal memeriksa folder CapCut: ${e.message}")
+            }
+        }.start()
+    }
+
+    @PluginMethod
     fun injectDraft(call: PluginCall) {
-        val folderName = call.getString("folderName") ?: return call.reject("folderName wajib diisi")
+        val targetPath = call.getString("fullPath")?.takeIf { it.isNotBlank() }
+            ?: call.getString("folderName")
+            ?: return call.reject("folderName atau fullPath wajib diisi")
         val draftContent = call.getString("draftContentJson") ?: return call.reject("draftContentJson wajib diisi")
         val draftMeta = call.getString("draftMetaJson") ?: "{}"
         val mediaArray = call.getArray("mediaFiles") ?: JSArray()
@@ -168,10 +193,10 @@ class ShizukuCapCutPlugin : Plugin() {
                 val contentB64 = Base64.encodeToString(draftContent.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 val metaB64 = Base64.encodeToString(draftMeta.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
 
-                val okContent = svc.writeDraftFile(folderName, "draft_content.json", contentB64, true)
-                val okMeta = svc.writeDraftFile(folderName, "draft_meta_info.json", metaB64, false)
+                val okContent = svc.writeDraftFile(targetPath, "draft_content.json", contentB64, true)
+                val okMeta = svc.writeDraftFile(targetPath, "draft_meta_info.json", metaB64, false)
                 if (!okContent || !okMeta) {
-                    call.reject("Gagal menulis file JSON ke folder CapCut.")
+                    call.reject("Gagal menulis file JSON ke $targetPath.")
                     return@Thread
                 }
 
@@ -181,7 +206,7 @@ class ShizukuCapCutPlugin : Plugin() {
                     val fileName = obj.optString("fileName")
                     val b64 = obj.optString("base64Data")
                     if (fileName.isNotEmpty() && b64.isNotEmpty()) {
-                        if (svc.writeDraftFile(folderName, "Resources/$fileName", b64, false)) {
+                        if (svc.writeDraftFile(targetPath, "Resources/$fileName", b64, false)) {
                             mediaWritten += 1
                         }
                     }
@@ -191,7 +216,7 @@ class ShizukuCapCutPlugin : Plugin() {
                     .put("injected", true)
                     .put("backupCreated", true)
                     .put("mediaWritten", mediaWritten)
-                    .put("targetPath", "com.lveditor.draft/$folderName")
+                    .put("targetPath", targetPath)
                 call.resolve(result)
             } catch (e: Exception) {
                 call.reject("Gagal menyuntik ke proyek CapCut: ${e.message}")
@@ -203,6 +228,7 @@ class ShizukuCapCutPlugin : Plugin() {
     fun openCapCut(call: PluginCall) {
         val pm = context.packageManager
         val launchIntent = pm.getLaunchIntentForPackage("com.lemon.lvoverseas")
+            ?: pm.getLaunchIntentForPackage("com.lemon.lv")
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launchIntent)
