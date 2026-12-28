@@ -1,0 +1,6 @@
+{
+  "name": "AM ke CapCut Studio",
+  "description": "Konversi preset XML dan link Alight Motion ke format JSON draft CapCut dengan pemetaan media, pratinjau timeline, dan paket ZIP siap impor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

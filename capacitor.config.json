@@ -1,0 +1,12 @@
+{
+  "appId": "id.amkecapcut.studio",
+  "appName": "AM ke CapCut",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0D101B"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
