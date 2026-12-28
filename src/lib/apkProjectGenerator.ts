@@ -60,8 +60,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK (pre-installed on ubuntu-latest)
+        run: |
+          SDKMANAGER="\${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "\$SDKMANAGER" ]; then
+            yes | "\$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "\$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          fi
+          echo "ANDROID_HOME=\${ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=\${ANDROID_HOME}" >> "\$GITHUB_ENV"
 
       - name: Install dependencies & build web app
         run: |
