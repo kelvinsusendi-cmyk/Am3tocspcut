@@ -72,8 +72,10 @@ class ShizukuFileService : IShizukuFileService.Stub() {
             outFile.parentFile?.mkdirs()
 
             if (backupIfExists && outFile.exists()) {
-                val backup = File(outFile.parentFile, "draft_content.backup.json")
-                outFile.copyTo(backup, overwrite = true)
+                outFile.parentFile?.let { parent ->
+                    val backup = File(parent, "draft_content.backup.json")
+                    outFile.copyTo(backup, overwrite = true)
+                }
             }
 
             val bytes = Base64.decode(base64Content, Base64.DEFAULT)

@@ -108,8 +108,8 @@ jobs:
     `package id.amkecapcut.studio;
 
 interface IShizukuFileService {
-    String listCapCutDrafts();
-    boolean writeDraftFile(String folderName, String relativePath, String base64Content, boolean backupIfExists);
+    String listCapCutDrafts() = 1;
+    boolean writeDraftFile(String folderName, String relativePath, String base64Content, boolean backupIfExists) = 2;
     void destroy() = 16777114;
 }
 `
@@ -192,8 +192,10 @@ class ShizukuFileService : IShizukuFileService.Stub() {
             outFile.parentFile?.mkdirs()
 
             if (backupIfExists && outFile.exists()) {
-                val backup = File(outFile.parentFile, "draft_content.backup.json")
-                outFile.copyTo(backup, overwrite = true)
+                outFile.parentFile?.let { parent ->
+                    val backup = File(parent, "draft_content.backup.json")
+                    outFile.copyTo(backup, overwrite = true)
+                }
             }
 
             val bytes = Base64.decode(base64Content, Base64.DEFAULT)
