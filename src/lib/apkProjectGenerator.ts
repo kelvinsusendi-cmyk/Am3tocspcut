@@ -65,12 +65,12 @@ jobs:
 
       - name: Install dependencies & build web app
         run: |
-          npm install --no-audit --no-fund
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
       - name: Add Capacitor 6 Android platform
         run: |
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           if [ ! -d "android" ]; then npx cap add android; fi
 
       - name: Apply Native Shizuku Plugin & Manifest patch
