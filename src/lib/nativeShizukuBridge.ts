@@ -27,6 +27,7 @@ export interface ShizukuDiagnosticReport {
   androidDataReadable: boolean;
   uid: number;
   packages: ShizukuPackageDiagnostic[];
+  installedCapCutPackages?: string[];
   draftCount: number;
   drafts: CapCutDraftEntry[];
 }

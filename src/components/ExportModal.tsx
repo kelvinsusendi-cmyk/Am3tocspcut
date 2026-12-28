@@ -570,6 +570,12 @@ export function ExportModal({
                             {shizukuDiag.androidDataReadable ? 'bisa dibaca' : 'terkunci'} | Draft:{' '}
                             {shizukuDiag.draftCount}
                           </div>
+                          {shizukuDiag.installedCapCutPackages &&
+                            shizukuDiag.installedCapCutPackages.length > 0 && (
+                              <div className="text-[#93B4FF]">
+                                Paket: {shizukuDiag.installedCapCutPackages.join(', ')}
+                              </div>
+                            )}
                           {shizukuDiag.packages.map((pkg) => (
                             <div key={pkg.package} className="pt-1 border-t border-[#1E253B]">
                               <div className="text-white">{pkg.package}</div>
